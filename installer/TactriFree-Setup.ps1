@@ -31,7 +31,14 @@
 
 param([switch]$Uninstall, [switch]$Plan, [switch]$RebindDriver, [string]$SandboxRoot = '', [switch]$NoPause)
 $ErrorActionPreference = 'Stop'
-$Version = '1.0 beta8 for Windows 7/8/8.1'
+$Version = '1.0 beta9 for Windows 7/8/8.1'
+# Progress log in %TEMP%: written line by line from the very start (installer.cmd / TactriFree-Run.cmd write their own lines
+# there first), so a failure at any point leaves a record; a full copy also goes to <ProgramFiles>\TactriFree\setup.log.
+$TempLog = Join-Path $env:TEMP 'tactrifree-setup.log'
+try { if((Test-Path -LiteralPath $TempLog) -and (Get-Item -LiteralPath $TempLog).Length -gt 1MB){ Move-Item -LiteralPath $TempLog ($TempLog + '.old') -Force }
+      $mode0 = 'install'; if($Uninstall){ $mode0 = 'uninstall' } elseif($Plan){ $mode0 = 'plan' }
+      Add-Content -LiteralPath $TempLog -Value ("{0:yyyy-MM-dd HH:mm:ss} setup started: TactriFree-Setup.ps1 {1} ({2}), user {3}, PowerShell {4} {5}-bit" -f (Get-Date),
+          $Version, $mode0, [Environment]::UserName, $PSVersionTable.PSVersion, (8 * [IntPtr]::Size)) } catch {}
 $Here    = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $HwIds   = @('USB\VID_0403&PID_CC4D', 'USB\VID_0403&PID_CC4C&MI_00')
 $Sandbox = [bool]$SandboxRoot
@@ -61,7 +68,8 @@ $CertName  = "CN=TactriFree local driver signing ($env:COMPUTERNAME)"
 # ---------------------------------------------------------------- helpers
 $script:log = New-Object System.Collections.ArrayList
 $script:curStep = 'checks before starting'; $script:curAction = ''; $script:logTemp = $false
-function Say($m){ $l = "{0:HH:mm:ss} {1}" -f (Get-Date), $m; Write-Host $m; [void]$script:log.Add($l) }
+function Say($m){ $l = "{0:HH:mm:ss} {1}" -f (Get-Date), $m; Write-Host $m; [void]$script:log.Add($l)
+    try { Add-Content -LiteralPath $TempLog -Value $l } catch {} }
 function Step($m){ $script:curStep = $m; $script:curAction = ''; Say ''; Say "== $m" }
 function Do-It([string]$what, [scriptblock]$action){
     $script:curAction = $what
@@ -71,8 +79,7 @@ function Save-Log(){
     $lines = [string[]]$script:log.ToArray()
     if(-not $Plan -and -not $script:logTemp){
         try { New-Item -ItemType Directory -Force $Dir64 | Out-Null; Add-Content -Path $LogFile -Value $lines -Encoding UTF8; return $LogFile } catch {} }
-    $tmp = Join-Path $env:TEMP 'tactrifree-setup.log'
-    try { Add-Content -Path $tmp -Value $lines -Encoding UTF8; return $tmp } catch {}
+    if(Test-Path -LiteralPath $TempLog){ return $TempLog }   # every line already went there as it happened
     return '' }
 function Win32-Text($code){ try { return (New-Object ComponentModel.Win32Exception([int]$code)).Message } catch { return '' } }
 # Everything a tester needs to report a failure: what was being done, the error, where in this script, inner errors.
