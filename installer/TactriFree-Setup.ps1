@@ -31,7 +31,7 @@
 
 param([switch]$Uninstall, [switch]$Plan, [switch]$RebindDriver, [string]$SandboxRoot = '', [switch]$NoPause)
 $ErrorActionPreference = 'Stop'
-$Version = '1.0 beta9 for Windows 7/8/8.1'
+$Version = '1.0 beta10 for Windows 7/8/8.1'
 # Progress log in %TEMP%: written line by line from the very start (installer.cmd / TactriFree-Run.cmd write their own lines
 # there first), so a failure at any point leaves a record; a full copy also goes to <ProgramFiles>\TactriFree\setup.log.
 $TempLog = Join-Path $env:TEMP 'tactrifree-setup.log'
