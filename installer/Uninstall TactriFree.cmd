@@ -7,7 +7,10 @@ if not exist "%~dp0TactriFree-Setup.ps1" goto nosetup
 if not exist "%~dp0TactriFree-Run.cmd" goto nosetup
 >>"%LOG%" echo %date% %time% TactriFree-Setup.ps1 and TactriFree-Run.cmd found
 >>"%LOG%" echo %date% %time% asking for administrator permission
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -Verb RunAs -FilePath '%~dp0TactriFree-Run.cmd' -ArgumentList 'uninstall'"
+rem the path is handed over in a variable: characters like ' and & in the folder name are then only text
+set "TF_RUN=%~dp0TactriFree-Run.cmd"
+set "TF_CMD=%SystemRoot%\System32\cmd.exe"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$q=[string][char]34; Start-Process -Verb RunAs -FilePath $env:TF_CMD -ArgumentList ('/c ' + $q + $q + $env:TF_RUN + $q + ' uninstall' + $q)"
 if errorlevel 1 goto noadmin
 >>"%LOG%" echo %date% %time% administrator uninstall window started
 exit /b 0

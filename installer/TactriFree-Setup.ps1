@@ -31,7 +31,7 @@
 
 param([switch]$Uninstall, [switch]$Plan, [switch]$RebindDriver, [string]$SandboxRoot = '', [switch]$NoPause)
 $ErrorActionPreference = 'Stop'
-$Version = '1.5 for Windows 7/8/8.1'
+$Version = '1.6 for Windows 7/8/8.1'
 # Progress log in %TEMP%: written line by line from the very start (installer.cmd / TactriFree-Run.cmd write their own lines
 # there first), so a failure at any point leaves a record; a full copy also goes to <ProgramFiles>\TactriFree\setup.log.
 $TempLog = Join-Path $env:TEMP 'tactrifree-setup.log'
@@ -144,6 +144,17 @@ function Catalog-Signer($pub){                # thumbprint of the certificate th
     if($s.SignerCertificate){ return [string]$s.SignerCertificate.Thumbprint }; return '' }
 function Is-OurDriver($p){ if(-not (Test-Path -LiteralPath $p)){ return $false }   # a copy of tactrifree32.dll (any version)
     return [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($p)).Contains('TactriFree driver ') }
+function Evo-Backups($d){                    # EvoScan's own op20pt32.dll, renamed by setup: newest first (a date in the name = made later)
+    return @(Get-ChildItem -LiteralPath $d -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^op20pt32\.dll\.tactrix(-\d{8}-\d{6})?$' } |
+             Sort-Object Name -Descending | ForEach-Object { $_.FullName }) }
+function File-Hash($p){ return [BitConverter]::ToString([Security.Cryptography.SHA1]::Create().ComputeHash([IO.File]::ReadAllBytes($p))) }
+function Evo-Restore($d, $dll){               # put the newest backup back; other backups go only if they are the same file
+    $b = @(Evo-Backups $d); if(-not $b.Count){ return }
+    $newest = $b[0]; $h = File-Hash $newest
+    Do-It "EvoScan ($d): rename $(Split-Path $newest -Leaf) back to op20pt32.dll (EvoScan's original)" { Move-Item -LiteralPath $newest $dll }
+    foreach($old in @($b | Select-Object -Skip 1)){
+        if((File-Hash $old) -eq $h){ Do-It "EvoScan ($d): delete $(Split-Path $old -Leaf) (same file)" { Remove-Item -LiteralPath $old -Force } }
+        else { Say "   EvoScan ($d): $(Split-Path $old -Leaf) kept (an older, different copy)" } } }
 function Find-EvoScan(){                      # every EvoScan program folder (holds EvoScan*.exe): default folders + shortcuts
     $c = @()
     foreach($b in @((Join-Path $PF86 'EvoScan'), (Join-Path $PF64 'EvoScan')) | Select-Object -Unique){
@@ -256,12 +267,11 @@ if($Uninstall){
     $evo = @(); if($st -and $st['evoscanDirs']){ $evo += @($st['evoscanDirs']) }
     foreach($d in @(Find-EvoScan)){ if(-not ($evo | Where-Object { $_ -ieq $d })){ $evo += $d } }
     $any = $false
-    foreach($d in $evo){ $dll = Join-Path $d 'op20pt32.dll'; $bak = Join-Path $d 'op20pt32.dll.tactrix'
+    foreach($d in $evo){ $dll = Join-Path $d 'op20pt32.dll'
         if(Is-OurDriver $dll){ $any = $true
             Do-It "EvoScan ($d): delete op20pt32.dll (TactriFree's copy)" { Remove-Item -LiteralPath $dll -Force }
-            if(Test-Path -LiteralPath $bak){ Do-It "EvoScan ($d): rename op20pt32.dll.tactrix back to op20pt32.dll (EvoScan's original)" { Move-Item -LiteralPath $bak $dll } } }
-        elseif((Test-Path -LiteralPath $bak) -and -not (Test-Path -LiteralPath $dll)){ $any = $true
-            Do-It "EvoScan ($d): rename op20pt32.dll.tactrix back to op20pt32.dll (EvoScan's original)" { Move-Item -LiteralPath $bak $dll } } }
+            Evo-Restore $d $dll }
+        elseif(@(Evo-Backups $d).Count -and -not (Test-Path -LiteralPath $dll)){ $any = $true; Evo-Restore $d $dll } }
     if(-not $any){ Say '   no TactriFree copy in an EvoScan folder - nothing to do' }
     Step 'USB driver'
     # the recorded package and any other TactriFree package (left by a reinstall or an interrupted install)
@@ -309,19 +319,19 @@ if($Uninstall){
 # ================================================================= INSTALL
 $need = @('x86\tactrifree32.dll', 'driver\tactrifree_winusb.inf', 'driver\tactrifree_winusb.cat')
 if($Is64Os -or $Sandbox){ $need += 'x64\tactrifree64.dll' }
-foreach($f in $need){ if(-not (Test-Path (Join-Path $Here $f))){ throw "Package file missing: $f (run this from the TactriFree package folder)." } }
+foreach($f in $need){ if(-not (Test-Path -LiteralPath (Join-Path $Here $f))){ throw "Package file missing: $f (run this from the TactriFree package folder)." } }
 $st = @{ version=$Version; installed=(Get-Date).ToString('s'); sandbox=$Sandbox; driverInf=''; certThumbprint=''; driverNote=''; evoscanDirs=@() }
 $prev = Read-State; if($prev){ foreach($k in 'driverInf','certThumbprint','evoscanDirs'){ if($prev[$k]){ $st[$k] = $prev[$k] } } }
 
 Step '1. Driver files'
-Do-It "copy tactrifree32.dll -> $Dir86" { New-Item -ItemType Directory -Force $Dir86 | Out-Null; Copy-Item (Join-Path $Here 'x86\tactrifree32.dll') $Dir86 -Force }
+Do-It "copy tactrifree32.dll -> $Dir86" { New-Item -ItemType Directory -Force $Dir86 | Out-Null; Copy-Item -LiteralPath (Join-Path $Here 'x86\tactrifree32.dll') $Dir86 -Force }
 if($Is64Os -or $Sandbox){
-    Do-It "copy tactrifree64.dll -> $Dir64" { New-Item -ItemType Directory -Force $Dir64 | Out-Null; Copy-Item (Join-Path $Here 'x64\tactrifree64.dll') $Dir64 -Force } }
+    Do-It "copy tactrifree64.dll -> $Dir64" { New-Item -ItemType Directory -Force $Dir64 | Out-Null; Copy-Item -LiteralPath (Join-Path $Here 'x64\tactrifree64.dll') $Dir64 -Force } }
 Do-It "copy this setup (for uninstall) -> $Dir64\setup" {
     $sd = Join-Path $Dir64 'setup'
-    if((Resolve-Path $Here).Path.TrimEnd('\') -ne $sd.TrimEnd('\')){
+    if((Resolve-Path -LiteralPath $Here).Path.TrimEnd('\') -ne $sd.TrimEnd('\')){
         New-Item -ItemType Directory -Force $sd | Out-Null
-        Copy-Item (Join-Path $Here '*') $sd -Recurse -Force } }
+        foreach($i in @(Get-ChildItem -LiteralPath $Here)){ Copy-Item -LiteralPath $i.FullName $sd -Recurse -Force } } }
 
 Step '2. J2534 registry entries'
 foreach($root in @($Reg32Root, $Reg64Root) | Select-Object -Unique){
@@ -356,7 +366,7 @@ else {
     # package) is recorded, so -Uninstall can remove it
     try {
     Do-It "prepare the driver package in $work" { New-Item -ItemType Directory -Force $work | Out-Null
-        Copy-Item (Join-Path $Here 'driver\tactrifree_winusb.inf'), (Join-Path $Here 'driver\tactrifree_winusb.cat') $work }
+        Copy-Item -LiteralPath (Join-Path $Here 'driver\tactrifree_winusb.inf'), (Join-Path $Here 'driver\tactrifree_winusb.cat') $work }
     Do-It 'create a signing certificate for this PC only and sign the catalog with it' {
         $loc = 'LocalMachine'; if($Sandbox){ $loc = 'CurrentUser' }
         $c = New-SigningCert (-not $Sandbox)
@@ -463,7 +473,7 @@ foreach($d in $evo){
         else { $b2 = $bak + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss')   # an earlier backup exists: keep both
             Do-It "rename its op20pt32.dll (a Tactrix driver) -> $(Split-Path $b2 -Leaf) (the earlier op20pt32.dll.tactrix is kept)" { Move-Item -LiteralPath $dll $b2 } } }
     elseif(Is-OurDriver $dll){ Say '   its op20pt32.dll is already TactriFree - replaced with this version' }
-    Do-It "copy tactrifree32.dll -> $dll (EvoScan loads its driver by this file name)" { Copy-Item (Join-Path $Here 'x86\tactrifree32.dll') $dll -Force }
+    Do-It "copy tactrifree32.dll -> $dll (EvoScan loads its driver by this file name)" { Copy-Item -LiteralPath (Join-Path $Here 'x86\tactrifree32.dll') $dll -Force }
     if(-not (@($st['evoscanDirs']) | Where-Object { $_ -ieq $d })){ $st['evoscanDirs'] = @($st['evoscanDirs']) + $d } }
 
 Step '5. Programs and Features entry'
