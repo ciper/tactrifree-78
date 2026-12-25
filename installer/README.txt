@@ -1,4 +1,4 @@
-tactrifree 78 1.6 - for Windows 7, 8 and 8.1
+tactrifree 78 1.7 - for Windows 7, 8 and 8.1
 ============================================
 Open-source J2534 driver for the OpenPort 2.0 cable, for J2534 programs
 (RomRaider, FastECU, ...). Windows 7, 8 and 8.1, 32-bit or 64-bit.
@@ -33,5 +33,7 @@ Control Panel > Programs and Features > TactriFree > Uninstall (or double-click
 "Uninstall TactriFree.cmd"), then unplug and replug the cable.
 
 LOGS (send these when reporting a problem)
-  C:\Program Files\TactriFree\setup.log  (or %TEMP%\tactrifree-setup.log if setup failed early)
-  %TEMP%\tactrifree-debug.log            (the driver, while a program uses the cable)
+All logs are in C:\Program Files\TactriFree\logs\
+  setup.log              what the installer did (%TEMP%\tactrifree-setup.log if it failed early)
+  tactrifree-debug.log   the driver, while a program uses the cable
+A log that cannot be written there is in %TEMP% instead.
